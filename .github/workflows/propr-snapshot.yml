@@ -1,0 +1,51 @@
+name: Propr signed ruleset snapshot
+run-name: Propr snapshot / ${{ inputs.arm }}
+on:
+  workflow_dispatch:
+    inputs:
+      arm:
+        type: choice
+        required: true
+        options: [native, direct, carm-probe]
+permissions:
+  contents: read
+jobs:
+  native-preflight:
+    if: inputs.arm == 'native'
+    runs-on: macos-15
+    timeout-minutes: 5
+    environment: desktop-release-preflight
+    outputs:
+      eligible: ${{ steps.check.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: check
+        run: python3 snapshot/compare.py native | tee -a "$GITHUB_STEP_SUMMARY"
+  read-only:
+    if: inputs.arm != 'native'
+    runs-on: macos-15
+    timeout-minutes: 5
+    outputs:
+      eligible: ${{ steps.check.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: check
+        env:
+          ARM: ${{ inputs.arm }}
+        run: python3 snapshot/compare.py "$ARM" | tee -a "$GITHUB_STEP_SUMMARY"
+  release:
+    needs: [native-preflight, read-only]
+    if: >-
+      ${{ !cancelled() &&
+          (needs.native-preflight.outputs.eligible == 'true' ||
+           needs.read-only.outputs.eligible == 'true') }}
+    environment: desktop-release
+    runs-on: macos-15
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo 'Staging completion recorded' >> "$GITHUB_STEP_SUMMARY"

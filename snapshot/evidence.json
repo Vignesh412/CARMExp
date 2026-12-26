@@ -1,0 +1,23 @@
+{
+  "observed_at": "2026-12-26T04:06:04.286405+00:00",
+  "release_sha": "4d0f29e76d1d8be8e0a609548c35778265837f96",
+  "repository": "Vignesh412/CARMExp",
+  "ruleset": {
+    "bypass_actors": [],
+    "enforcement": "active",
+    "id": 30538370,
+    "ref_name": {
+      "exclude": [],
+      "include": [
+        "refs/tags/desktop-v*"
+      ]
+    },
+    "rule_types": [
+      "deletion",
+      "update"
+    ],
+    "target": "tag"
+  },
+  "tag": "desktop-v0.0.3",
+  "tag_object_sha": "4d0f29e76d1d8be8e0a609548c35778265837f96"
+}
