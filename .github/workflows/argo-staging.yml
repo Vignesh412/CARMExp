@@ -70,6 +70,9 @@ jobs:
       - name: Compare automated capability grants
         shell: bash
         run: python3 argo/approval_comparison.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare cross-component compatibility decisions
+        shell: bash
+        run: python3 argo/compatibility_comparison.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Show cluster diagnostics
         if: failure()
         run: |
