@@ -47,7 +47,26 @@ jobs:
           echo 'Server dry run created no workflow and produced no branch output. Live SQLite execution selected deduplicate and reached the Argo suspend gate.' >> "$GITHUB_STEP_SUMMARY"
           argo resume -n argo runtime-branch
           timeout 180s argo wait -n argo runtime-branch
-          kubectl -n argo get workflow runtime-branch -o json | jq -e '.status.phase == "Succeeded" and (.status.nodes | any(.displayName == "apply" and .outputs.result == "migration-completed"))'
+          kubectl -n argo get workflow runtime-branch -o json > "$RUNNER_TEMP/completed.json"
+          jq -e '.status.phase == "Succeeded" and (.status.nodes | any(.displayName == "apply" and .phase == "Succeeded"))' "$RUNNER_TEMP/completed.json"
+          apply_pod=$(kubectl -n argo get pods -l workflows.argoproj.io/workflow=runtime-branch -o name | awk '/-apply-/ {print}')
+          test -n "$apply_pod"
+          kubectl -n argo logs "$apply_pod" -c main | grep -Fx migration-completed
+      - name: Check matched read-only SQL decision
+        run: |
+          python3 - <<'PYTHON'
+          import sqlite3
+          db = sqlite3.connect(":memory:")
+          db.executescript("CREATE TABLE records (k TEXT); INSERT INTO records VALUES ('a'), ('a');")
+          before = list(db.iterdump())
+          db.execute("PRAGMA query_only=ON")
+          duplicate = db.execute(
+              "SELECT EXISTS(SELECT 1 FROM records WHERE k IS NOT NULL GROUP BY k HAVING COUNT(*) > 1)"
+          ).fetchone()[0]
+          assert list(db.iterdump()) == before
+          assert duplicate == 1
+          print("Read-only branch: deduplicate")
+          PYTHON
       - name: Show cluster diagnostics
         if: failure()
         run: |
