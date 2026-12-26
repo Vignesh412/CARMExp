@@ -1,0 +1,30 @@
+name: Native approval gates smoke test
+on:
+  workflow_dispatch:
+    inputs:
+      release_needed:
+        description: Synthetic preflight result for checking gate routing
+        type: boolean
+        required: true
+        default: false
+permissions: {}
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    environment: desktop-release-preflight
+    outputs:
+      release_needed: ${{ steps.result.outputs.release_needed }}
+    steps:
+      - name: Emit fixture result
+        id: result
+        env:
+          RELEASE_NEEDED: ${{ inputs.release_needed }}
+        run: printf 'release_needed=%s\n' "$RELEASE_NEEDED" >> "$GITHUB_OUTPUT"
+  release:
+    needs: preflight
+    if: needs.preflight.outputs.release_needed == 'true'
+    runs-on: ubuntu-latest
+    environment: desktop-release
+    steps:
+      - name: Record staging completion
+        run: printf '%s\n' 'Both approval gates cleared.'
