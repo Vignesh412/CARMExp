@@ -1,0 +1,57 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: runtime-branch
+spec:
+  entrypoint: pipeline
+  serviceAccountName: carm-argo
+  activeDeadlineSeconds: 300
+  templates:
+    - name: pipeline
+      steps:
+        - - name: inspect
+            template: inspect
+        - - name: review
+            template: review
+        - - name: apply
+            template: apply
+            arguments:
+              parameters:
+                - name: branch
+                  value: "{{steps.inspect.outputs.result}}"
+    - name: inspect
+      script:
+        image: python:3.12-alpine3.23
+        command: [python]
+        source: |
+          import sqlite3
+          with sqlite3.connect(":memory:") as db:
+              db.executescript("CREATE TABLE records (k TEXT); INSERT INTO records VALUES ('a'), ('a');")
+              try:
+                  db.execute("CREATE UNIQUE INDEX records_k ON records(k)")
+              except sqlite3.IntegrityError:
+                  print("deduplicate")
+              else:
+                  print("index-only")
+    - name: review
+      suspend: {}
+    - name: apply
+      inputs:
+        parameters:
+          - name: branch
+      script:
+        image: python:3.12-alpine3.23
+        command: [python]
+        env:
+          - name: BRANCH
+            value: "{{inputs.parameters.branch}}"
+        source: |
+          import os
+          import sqlite3
+          with sqlite3.connect(":memory:") as db:
+              db.executescript("CREATE TABLE records (k TEXT); INSERT INTO records VALUES ('a'), ('a');")
+              if os.environ["BRANCH"] == "deduplicate":
+                  db.execute("DELETE FROM records WHERE rowid NOT IN (SELECT MIN(rowid) FROM records GROUP BY k)")
+              db.execute("CREATE UNIQUE INDEX records_k ON records(k)")
+              assert db.execute("SELECT COUNT(*) FROM records").fetchone() == (1,)
+              print("migration-completed")

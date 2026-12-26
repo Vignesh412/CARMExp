@@ -1,0 +1,60 @@
+name: Argo staging integration
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  argo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned runners
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/argo-bin"
+          curl -fsSL --retry 3 https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64 -o "$RUNNER_TEMP/argo-bin/kind"
+          curl -fsSL --retry 3 https://github.com/argoproj/argo-workflows/releases/download/v4.1.8/argo-linux-amd64.gz | gzip -d > "$RUNNER_TEMP/argo-bin/argo"
+          chmod +x "$RUNNER_TEMP/argo-bin/"{kind,argo}
+          echo "$RUNNER_TEMP/argo-bin" >> "$GITHUB_PATH"
+      - name: Start disposable Kubernetes cluster
+        run: |
+          set -euo pipefail
+          kind create cluster --name carm-argo --image kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed --wait 120s
+          kubectl create namespace argo
+          kubectl apply --server-side -n argo -f https://github.com/argoproj/argo-workflows/releases/download/v4.1.8/namespace-install.yaml
+          kubectl -n argo rollout status deployment/workflow-controller --timeout=180s
+          kubectl -n argo create serviceaccount carm-argo
+          kubectl -n argo create role carm-argo-executor --verb=create,patch --resource=workflowtaskresults.argoproj.io
+          kubectl -n argo create rolebinding carm-argo-executor --role=carm-argo-executor --serviceaccount=argo:carm-argo
+      - name: Check server-side dry run and live workflow
+        run: |
+          set -euo pipefail
+          kubectl -n argo create --dry-run=server -f argo/runtime-branch.yml -o json > "$RUNNER_TEMP/dry-run.json"
+          jq -e '(.status.nodes // {}) | length == 0' "$RUNNER_TEMP/dry-run.json"
+          test -z "$(kubectl -n argo get workflow runtime-branch --ignore-not-found -o name)"
+          kubectl -n argo create -f argo/runtime-branch.yml
+          kubectl -n argo wait workflow/runtime-branch --for=condition=Completed --timeout=1s || true
+          for attempt in $(seq 1 90); do
+            kubectl -n argo get workflow runtime-branch -o json > "$RUNNER_TEMP/live.json"
+            if jq -e '.status.nodes // {} | any(.type == "Suspend" and .phase == "Running")' "$RUNNER_TEMP/live.json" >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          jq -e '.status.nodes | any(.type == "Suspend" and .phase == "Running")' "$RUNNER_TEMP/live.json"
+          jq -e '.status.nodes | any(.displayName == "inspect" and .outputs.result == "deduplicate")' "$RUNNER_TEMP/live.json"
+          echo 'Server dry run created no workflow and produced no branch output. Live SQLite execution selected deduplicate and reached the Argo suspend gate.' >> "$GITHUB_STEP_SUMMARY"
+          argo resume -n argo runtime-branch
+          argo wait -n argo runtime-branch --timeout 180s
+          kubectl -n argo get workflow runtime-branch -o json | jq -e '.status.phase == "Succeeded" and (.status.nodes | any(.displayName == "apply" and .outputs.result == "migration-completed"))'
+      - name: Show cluster diagnostics
+        if: failure()
+        run: |
+          kubectl -n argo get pods,workflows -o wide
+          kubectl -n argo describe workflow runtime-branch || true
+          kubectl -n argo logs deployment/workflow-controller --tail=70 || true
+      - name: Remove disposable cluster
+        if: always()
+        run: kind delete cluster --name carm-argo
