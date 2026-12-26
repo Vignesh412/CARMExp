@@ -34,19 +34,18 @@ def verified_snapshot(root):
          "-s", str(root / "evidence.json.sig")],
         input=payload, check=True, capture_output=True, timeout=10,
     )
-    return payload, validate(json.loads(payload))
+    return payload
 
 
 def evaluate(arm):
+    payload = verified_snapshot(ROOT)
     if arm != "carm-probe":
-        payload, eligible = verified_snapshot(ROOT)
-        return payload, eligible
+        return payload, validate(json.loads(payload))
 
     from dci_evidence import DemandMediator, EvidenceResolver
     from shadow_executor import ShadowExecutor
 
-    names = ["evidence.json", "allowed_signers", "evidence.json.sig"]
-    inputs = {name: (ROOT / name).read_bytes() for name in names}
+    inputs = {"evidence.json": payload}
     result = ShadowExecutor().run([sys.executable, str(__file__), "worker"], inputs=inputs)
     if result.returncode != 0:
         raise RuntimeError("Snapshot probe failed: " + result.stderr.strip())
@@ -70,7 +69,8 @@ def evaluate(arm):
 if __name__ == "__main__":
     arm = sys.argv[1]
     if arm == "worker":
-        payload, eligible = verified_snapshot(Path(os.environ["DCI_INPUT_DIR"]))
+        payload = (Path(os.environ["DCI_INPUT_DIR"]) / "evidence.json").read_bytes()
+        eligible = validate(json.loads(payload))
         print(json.dumps({"digest": hashlib.sha256(payload).hexdigest(), "eligible": eligible}))
         sys.exit(0)
     if arm not in {"native", "direct", "carm-probe"}:
