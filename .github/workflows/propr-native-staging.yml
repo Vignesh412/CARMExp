@@ -29,6 +29,16 @@ jobs:
           permission-administration: read
           permission-contents: read
           permission-environments: read
+      - name: Check ruleset field visibility
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/rulesets"
+          ids=$(gh api "$endpoint?includes_parents=true&targets=tag" --paginate --jq '.[].id')
+          for id in $ids; do
+            gh api "$endpoint/$id?includes_parents=true" --jq '{id, target, enforcement, include: .conditions.ref_name.include, rule_types: [.rules[].type], bypass_actors_present: has("bypass_actors"), bypass_actors_count: (if has("bypass_actors") then (.bypass_actors | length) else null end)}'
+          done
       - name: Validate live staging evidence
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
