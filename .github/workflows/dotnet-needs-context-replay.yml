@@ -1,0 +1,38 @@
+name: .NET credential-pool dependency replay
+on: workflow_dispatch
+permissions: {}
+jobs:
+  pat_pool:
+    runs-on: ubuntu-24.04
+    outputs:
+      pat_number: ${{ steps.fixture.outputs.pat_number }}
+    steps:
+      - id: fixture
+        run: echo 'pat_number=0' >> "$GITHUB_OUTPUT"
+  activation:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo 'Synthetic activation completed'
+  agent:
+    needs: [activation, pat_pool]
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo 'Synthetic agent completed after both predecessors'
+  detection-before:
+    needs: [activation, agent]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          SELECTION: ${{ needs.pat_pool.outputs.pat_number }}
+        run: |
+          test -z "$SELECTION"
+          echo 'Observed missing credential selector even though pat_pool completed' >> "$GITHUB_STEP_SUMMARY"
+  detection-after:
+    needs: [activation, agent, pat_pool]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          SELECTION: ${{ needs.pat_pool.outputs.pat_number }}
+        run: |
+          test "$SELECTION" = 0
+          echo 'Observed expected synthetic credential selector' >> "$GITHUB_STEP_SUMMARY"
