@@ -67,6 +67,9 @@ jobs:
           assert duplicate == 1
           print("Read-only branch: deduplicate")
           PYTHON
+      - name: Compare automated capability grants
+        shell: bash
+        run: python3 argo/approval_comparison.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Show cluster diagnostics
         if: failure()
         run: |
