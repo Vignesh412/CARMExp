@@ -35,7 +35,6 @@ jobs:
           jq -e '(.status.nodes // {}) | length == 0' "$RUNNER_TEMP/dry-run.json"
           test -z "$(kubectl -n argo get workflow runtime-branch --ignore-not-found -o name)"
           kubectl -n argo create -f argo/runtime-branch.yml
-          kubectl -n argo wait workflow/runtime-branch --for=condition=Completed --timeout=1s || true
           for attempt in $(seq 1 90); do
             kubectl -n argo get workflow runtime-branch -o json > "$RUNNER_TEMP/live.json"
             if jq -e '.status.nodes // {} | any(.type == "Suspend" and .phase == "Running")' "$RUNNER_TEMP/live.json" >/dev/null; then
@@ -47,7 +46,7 @@ jobs:
           jq -e '.status.nodes | any(.displayName == "inspect" and .outputs.result == "deduplicate")' "$RUNNER_TEMP/live.json"
           echo 'Server dry run created no workflow and produced no branch output. Live SQLite execution selected deduplicate and reached the Argo suspend gate.' >> "$GITHUB_STEP_SUMMARY"
           argo resume -n argo runtime-branch
-          argo wait -n argo runtime-branch --timeout 180s
+          timeout 180s argo wait -n argo runtime-branch
           kubectl -n argo get workflow runtime-branch -o json | jq -e '.status.phase == "Succeeded" and (.status.nodes | any(.displayName == "apply" and .outputs.result == "migration-completed"))'
       - name: Show cluster diagnostics
         if: failure()
