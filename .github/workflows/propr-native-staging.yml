@@ -1,0 +1,43 @@
+name: Propr native staging preflight
+on:
+  push:
+    tags:
+      - 'desktop-v*'
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: desktop-release-preflight
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c1
+        with:
+          persist-credentials: false
+      - name: Fetch pinned upstream validator
+        run: |
+          curl --fail --silent --show-error --max-time 30 --output "$RUNNER_TEMP/release-preflight.mjs" https://raw.githubusercontent.com/integry/propr/ba3c679b9f6b4983a26a4a7c2c29b25a03fc380f/apps/desktop/scripts/release-preflight.mjs
+      - name: Mint read-only token
+        id: app
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          app-id: ${{ vars.PROPR_DESKTOP_PREFLIGHT_APP_ID }}
+          private-key: ${{ secrets.PROPR_DESKTOP_PREFLIGHT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-administration: read
+          permission-contents: read
+          permission-environments: read
+      - name: Validate live staging evidence
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+        run: time node "$RUNNER_TEMP/release-preflight.mjs"
+  release:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    environment: desktop-release
+    steps:
+      - name: Record staging completion
+        run: echo 'Staging release gate approved' >> "$GITHUB_STEP_SUMMARY"
