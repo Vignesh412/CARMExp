@@ -9,6 +9,9 @@ on:
         options: [native, direct, carm-probe]
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 jobs:
   native-preflight:
     if: inputs.arm == 'native'
