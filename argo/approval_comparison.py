@@ -57,7 +57,13 @@ def run_argo(name, setup, body):
     pods = json.loads(command("kubectl", "-n", "argo", "get", "pods",
                               "-l", f"workflows.argoproj.io/workflow={name}", "-o", "json"))
     pod, = pods["items"]
-    return command("kubectl", "-n", "argo", "logs", pod["metadata"]["name"], "-c", "main").strip()
+    assert pod["status"]["phase"] == "Succeeded"
+    logs = command("kubectl", "-n", "argo", "logs", pod["metadata"]["name"], "-c", "main")
+    expected = {"deduplicate", "index-only"} if name.endswith("-inspect") else {"migration-completed"}
+    matches = [line.strip() for line in logs.splitlines() if line.strip() in expected]
+    if len(matches) != 1:
+        raise ValueError(f"{name}: expected one application result, got {logs!r}")
+    return matches[0]
 
 
 def direct_branch(setup):
