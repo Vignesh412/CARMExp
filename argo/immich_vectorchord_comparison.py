@@ -57,12 +57,12 @@ def checks(name):
     results = {}
     for index, table in INDEXES.items():
         query = QUERY.format(table=table)
-        prefix = ("BEGIN READ ONLY", "SET LOCAL enable_seqscan=off")
+        prefix = ("BEGIN READ ONLY", "SET LOCAL enable_seqscan=off", "SET LOCAL vchordrq.probes=1")
         plan = sql(name, (*prefix, "EXPLAIN (COSTS OFF) " + query, "ROLLBACK"))
         assert f"Index Scan using {index}" in plan.stdout, plan.stdout
         result = sql(name, (*prefix, query, "ROLLBACK"), check=False)
         ok = result.returncode == 0 and "1" in result.stdout.splitlines()
-        results[index] = {"ok": ok, "error": result.stderr.strip() if not ok else None}
+        results[index] = {"ok": ok, "error": (result.stderr + result.stdout).strip() if not ok else None}
     return results
 
 
@@ -131,7 +131,8 @@ def main():
                 CREATE INDEX {index} ON {table} USING vchordrq
                 (embedding vector_cosine_ops) WITH (options = '{OPTIONS}');
             """)
-        assert all(result["ok"] for result in checks(source).values())
+        source_results = checks(source)
+        assert all(result["ok"] for result in source_results.values()), source_results
         print("source_extension=" + sql(source, "SELECT extversion FROM pg_extension WHERE extname='vchord'").stdout.strip(), flush=True)
         run("docker", "stop", source)
         checkpoint = run("docker", "run", "--rm", "--network", "none",
