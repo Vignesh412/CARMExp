@@ -73,6 +73,9 @@ jobs:
       - name: Compare cross-component compatibility decisions
         shell: bash
         run: python3 argo/compatibility_comparison.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare joint demand resolution on staged observations
+        shell: bash
+        run: python3 argo/joint_demand_comparison.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Show cluster diagnostics
         if: failure()
         run: |
