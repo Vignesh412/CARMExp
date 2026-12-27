@@ -58,11 +58,12 @@ def checks(name):
     for index, table in INDEXES.items():
         query = QUERY.format(table=table)
         prefix = ("BEGIN READ ONLY", "SET LOCAL enable_seqscan=off", "SET LOCAL vchordrq.probes=1")
-        plan = sql(name, (*prefix, "EXPLAIN (COSTS OFF) " + query, "ROLLBACK"))
-        assert f"Index Scan using {index}" in plan.stdout, plan.stdout
+        plan = sql(name, (*prefix, "EXPLAIN (COSTS OFF) " + query, "ROLLBACK"), check=False)
+        if plan.returncode == 0:
+            assert f"Index Scan using {index}" in plan.stdout, plan.stdout
         result = sql(name, (*prefix, query, "ROLLBACK"), check=False)
-        ok = result.returncode == 0 and "1" in result.stdout.splitlines()
-        results[index] = {"ok": ok, "error": (result.stderr + result.stdout).strip() if not ok else None}
+        ok = plan.returncode == result.returncode == 0 and "1" in result.stdout.splitlines()
+        results[index] = {"ok": ok, "error": (result.stderr or plan.stderr or result.stdout).strip() if not ok else None}
     return results
 
 
@@ -154,6 +155,8 @@ def main():
             containers.append(name)
             start(name, name, NEW)
             sql(name, "ALTER EXTENSION vchord UPDATE")
+            target_version = sql(name, "SELECT extversion FROM pg_extension WHERE extname='vchord'").stdout.strip()
+            assert target_version == "0.4.1", target_version
             before = checks(name)
             grants = []
             issuer = CommitAuthority(secrets.token_bytes(32), policy_version=POLICY)
@@ -165,7 +168,7 @@ def main():
                 sql(name, f"REINDEX INDEX {index}")
                 grants.append(index)
             after = checks(name)
-            row = {"arm": arm, "snapshot": checkpoint, "approval_cap": CAP,
+            row = {"arm": arm, "snapshot": checkpoint, "approval_cap": CAP, "target_version": target_version,
                    "grants": grants, "before": before, "after": after, "probe": observations,
                    "both_searches_work": all(result["ok"] for result in after.values()),
                    "decision_seconds": round(decision_seconds, 3)}
