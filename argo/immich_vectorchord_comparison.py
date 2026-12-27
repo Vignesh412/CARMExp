@@ -28,8 +28,10 @@ def run(*args, check=True):
 
 
 def sql(container, statement, check=True):
-    return run("docker", "exec", container, "psql", "-XAt", "-v", "ON_ERROR_STOP=1",
-               "-U", "postgres", "-d", "postgres", "-c", statement, check=check)
+    statements = (statement,) if isinstance(statement, str) else statement
+    commands = [argument for value in statements for argument in ("-c", value)]
+    return run("docker", "exec", container, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+               "-U", "postgres", "-d", "postgres", *commands, check=check)
 
 
 def start(name, volume, image):
@@ -55,10 +57,10 @@ def checks(name):
     results = {}
     for index, table in INDEXES.items():
         query = QUERY.format(table=table)
-        prefix = "BEGIN READ ONLY; SET LOCAL enable_seqscan=off; "
-        plan = sql(name, prefix + "EXPLAIN (COSTS OFF) " + query + "; ROLLBACK;")
+        prefix = ("BEGIN READ ONLY", "SET LOCAL enable_seqscan=off")
+        plan = sql(name, (*prefix, "EXPLAIN (COSTS OFF) " + query, "ROLLBACK"))
         assert f"Index Scan using {index}" in plan.stdout, plan.stdout
-        result = sql(name, prefix + query + "; ROLLBACK;", check=False)
+        result = sql(name, (*prefix, query, "ROLLBACK"), check=False)
         ok = result.returncode == 0 and "1" in result.stdout.splitlines()
         results[index] = {"ok": ok, "error": result.stderr.strip() if not ok else None}
     return results
@@ -84,8 +86,8 @@ def recommendation_for(arm, source, clone_target, volumes, containers, checkpoin
         return ApprovalRecommendation(frozenset(), (), 0, (), ""), None
     if arm == "read_only":
         index_list = sql("immich-source-inspect",
-                         "BEGIN READ ONLY; SELECT indexname FROM pg_indexes "
-                         "WHERE indexname IN ('clip_index','face_index') ORDER BY indexname; ROLLBACK;")
+                         ("BEGIN READ ONLY", "SELECT indexname FROM pg_indexes "
+                          "WHERE indexname IN ('clip_index','face_index') ORDER BY indexname", "ROLLBACK"))
         operations = frozenset(line for line in index_list.stdout.splitlines() if line in INDEXES)
         return ApprovalRecommendation(operations, ("post-upgrade-search",), 1, (), ""), None
     probe = "immich-probe"
