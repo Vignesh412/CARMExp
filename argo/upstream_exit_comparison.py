@@ -46,9 +46,9 @@ def execute(name, spec, allowed):
     raise TimeoutError(name)
 
 
-def phase(status, display_name):
+def phase(status, template):
     matches = [node["phase"] for node in status["nodes"].values()
-               if node.get("displayName") == display_name and node.get("type") == "Pod"]
+               if node.get("templateName") == template and node.get("type") == "Pod"]
     assert len(matches) <= 1, matches
     return next(iter(matches), None)
 
@@ -105,7 +105,7 @@ def main():
         decision_seconds = time.monotonic() - started
         live = execute("upstream-" + arm.replace("_", "-"), spec, grants)
         entry = phase(live, "intentional-fail")
-        notify = phase(live, "notify")
+        notify = phase(live, "send-email")
         recovery = phase(live, "cry")
         assert entry == "Failed", live
         completed = notify == "Succeeded" and recovery == "Succeeded"
