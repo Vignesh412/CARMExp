@@ -1,4 +1,4 @@
-"""Cross-component migration pilot with a matched, domain-aware direct check."""
+"""Cross-component migration with matched direct, staged-review, and probe controls."""
 
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -109,6 +109,8 @@ def execute(arm, collision):
         recommendation = resolver.recommend(2)
         assert recommendation.approvals == operations
     else:
+        # The ordinary staging reviewer applies the same operation policy to
+        # the same Argo result, without issuing or resolving demand records.
         recommendation = fixed(operations)
     for operation in sorted(operations):
         grant(recommendation, operation)
@@ -122,12 +124,13 @@ def execute(arm, collision):
 
 
 if __name__ == "__main__":
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         jobs = [pool.submit(execute, arm, collision)
-                for collision in (False, True) for arm in ("direct", "reconsider", "probe")]
+                for collision in (False, True) for arm in ("direct", "reconsider", "staged-review", "probe")]
         rows = [job.result() for job in jobs]
     for fixture in ("clean", "collision"):
         arms = {row["arm"]: row for row in rows if row["fixture"] == fixture}
-        assert arms["direct"]["grants"] == arms["probe"]["grants"]
+        assert arms["direct"]["grants"] == arms["staged-review"]["grants"] == arms["probe"]["grants"]
+        assert arms["staged-review"]["decision"] == arms["probe"]["decision"]
         assert arms["reconsider"]["grants"] == ["run_integration_preflight", *arms["probe"]["grants"]]
     print(json.dumps(rows, indent=2))
