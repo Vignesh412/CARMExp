@@ -103,15 +103,26 @@ def main():
         jobs = {pool: executor.submit(invoke, f"joint-trace-{''.join(sorted(pool)) or 'none'}", pool)
                 for pool in universe}
         actual = {pool: job.result() for pool, job in jobs.items()}
-        observations = {pool: actual[pool] for pool in probe_pools}
+        passive_observations = {frozenset(): actual[frozenset()]}
+        observations = {**passive_observations, **{pool: actual[pool] for pool in probe_pools}}
+        passive_evidence = observed_requirements(passive_observations)
         evidence = observed_requirements(observations)
-        exact = min(universe, key=lambda pool: (
-            -utility(predicted(evidence, pool)), len(pool), tuple(sorted(pool))
-        ))
+
+        def exact(requirements):
+            return min(universe, key=lambda pool: (
+                -utility(predicted(requirements, pool)), len(pool), tuple(sorted(pool))
+            ))
+
         oracle = min(universe, key=lambda pool: (-utility(actual[pool]), len(pool), tuple(sorted(pool))))
-        choices = {"staged-review": staged_review(evidence), "joint-resolver": resolve(evidence),
-                   "observed-exact": exact, "full-oracle": oracle}
-        assert choices["joint-resolver"] == exact
+        choices = {
+            "passive-greedy": staged_review(passive_evidence),
+            "passive-exact": exact(passive_evidence),
+            "staged-review": staged_review(evidence),
+            "joint-resolver": resolve(evidence),
+            "observed-exact": exact(evidence),
+            "full-oracle": oracle,
+        }
+        assert choices["joint-resolver"] == choices["observed-exact"]
         results = {name: executor.submit(invoke, "joint-final-" + name, choice)
                    for name, choice in choices.items()}
         rows = []
@@ -123,7 +134,9 @@ def main():
     print(json.dumps({
         "approval_budget": BUDGET,
         "shared_probe_pools": ["".join(sorted(pool)) for pool in probe_pools],
-        "observations": {"".join(sorted(pool)): sorted(found) for pool, found in observations.items()},
+        "observations": {"".join(sorted(pool)) or "none": sorted(found) for pool, found in observations.items()},
+        "observed_blockers": {task: [sorted(pool) for pool in alternatives]
+                              for task, alternatives in evidence.items()},
         "rows": rows,
     }, indent=2))
 
